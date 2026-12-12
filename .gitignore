@@ -1,0 +1,30 @@
+@'
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Bukti dan hasil analisis
+collection*/
+case*/
+out/
+*.lime
+*.jsonl
+*.pdf
+
+# Binary tool dari USB
+toolkit/
+
+# Rahasia
+.env
+*.pem
+id_rsa*
+id_ed25519*
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+'@ | Set-Content -Encoding ascii .gitignore
