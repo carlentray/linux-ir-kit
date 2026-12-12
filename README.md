@@ -1,22 +1,24 @@
-# Linux Incident Response Kit (Digital Forensics - Final Project 4)
+# Linux Incident Response Kit
 
-## Ini tuh buat apa?
+Proyek Akhir Digital Forensics (ET234712), Kelompok 9, Proyek 4: Linux Incident Response Kit.
 
-Bayangin ada server Linux yang udah kena hack. Pertanyaannya: **apa yang ditinggalin penyerang, dan gimana kita buktiin tanpa ngerusak buktinya?**
+## Deskripsi
 
-Tool ini ngejawab itu dalam 5 tahap:
+Perangkat ini digunakan untuk menangani insiden pada server Linux yang diduga telah diretas. Permasalahan yang diselesaikan adalah: apa yang ditinggalkan penyerang pada server tersebut, dan bagaimana membuktikannya tanpa merusak atau mengubah barang bukti.
 
-1. **Ngumpulin bukti** dari server yang masih nyala, tanpa nulis apa pun ke disk server itu (hasilnya disimpan ke disk eksternal).
-2. **Ngejaga bukti** dengan hash SHA-256 dan custody log yang di-chain, jadi kalau ada yang diubah, ketahuan.
-3. **Ngebaca bukti** jadi data yang bisa dibaca manusia: cron job, service systemd, SSH key, akun baru, baris di `.bashrc`, dan lain-lain.
-4. **Nyari yang mencurigakan**: tempat persistence (cara penyerang biar tetap masuk) dan file yang timestamp-nya dipalsuin (timestomping).
-5. **Bikin laporan**: satu timeline berbasis UTC dan `report.pdf`, di mana tiap temuan punya bukti dan hash-nya.
+Perangkat ini bekerja dalam lima tahap:
 
-Pas demo, tim lain bakal nanam 3 trik persistence (Atomic Red Team) di VM kita, dan tool ini harus bisa nemuin semuanya.
+1. **Pengumpulan bukti** dari server yang masih menyala tanpa menulis apa pun ke disk server tersebut. Hasil pengumpulan disimpan pada disk eksternal.
+2. **Pengamanan bukti** menggunakan hash SHA-256 dan custody log yang saling terhubung (hash chain), sehingga setiap perubahan pada bukti atau log dapat terdeteksi.
+3. **Ekstraksi bukti** menjadi catatan yang mudah dibaca, antara lain cron job, service systemd, SSH key, akun pengguna, dan konfigurasi shell.
+4. **Deteksi hal mencurigakan**, yaitu mekanisme persistence (cara penyerang mempertahankan akses) serta file yang stempel waktunya dipalsukan (timestomping).
+5. **Pelaporan** berupa satu timeline berbasis UTC dan berkas `report.pdf`, dengan setiap temuan disertai bukti dan nilai hash-nya.
+
+Pada saat demo, tim lain akan menanam tiga teknik persistence (Atomic Red Team) pada mesin virtual (VM) kami, dan perangkat ini harus dapat menemukannya.
 
 ```
- VM yang dicurigai (live)     disk eksternal / disk ke-2        laptop analisis
- ┌──────────────────┐  tulis ┌──────────────────────┐  copy  ┌─────────────────────────────┐
+ VM yang diperiksa (live)     disk eksternal / disk kedua       laptop analisis
+ ┌──────────────────┐ tulis  ┌──────────────────────┐ salin  ┌─────────────────────────────┐
  │ 1 COLLECT        │───────▶│ collection/          │───────▶│ 2 PROTECT  hash + custody   │
  │ collector.sh     │        │ + SHA256SUMS         │        │ 3 EXTRACT  persistence.json │
  └──────────────────┘        └──────────────────────┘        │ 4 DETECT   suspects.csv     │
@@ -24,86 +26,82 @@ Pas demo, tim lain bakal nanam 3 trik persistence (Atomic Red Team) di VM kita, 
                                                              └─────────────────────────────┘
 ```
 
-| # | Modul | File | Output |
-|---|-------|------|--------|
+| No | Modul | Berkas | Keluaran |
+|----|-------|--------|----------|
 | 1 | Collect | `m1_collect/collector.sh` | `collection/` (+ `SHA256SUMS`) |
-| 2 | Protect | `m2_protect/custody.py` | `custody.jsonl` (hash di-chain, append only) |
+| 2 | Protect | `m2_protect/custody.py` | `custody.jsonl` (hash chain, hanya dapat ditambah) |
 | 3 | Extract | `m3_extract/persistence_parser.py` | `persistence.json` |
-| 4 | Detect  | `m4_detect/timestamp_checker.py` | `suspects.csv` |
-| 5 | Report  | `m5_report/report.py` | `timeline.csv`, `findings.json`, `report.pdf` |
+| 4 | Detect | `m4_detect/timestamp_checker.py` | `suspects.csv` |
+| 5 | Report | `m5_report/report.py` | `timeline.csv`, `findings.json`, `report.pdf` |
 
-Format data antar modul ada di [`CONTRACT.md`](CONTRACT.md). Penjelasan tiap modul beserta pertanyaan yang mungkin muncul pas demo ada di [`docs/MODULE_NOTES.md`](docs/MODULE_NOTES.md).
+Format data antarmodul dijelaskan pada [`CONTRACT.md`](CONTRACT.md). Penjelasan tiap modul beserta pertanyaan yang mungkin diajukan saat demo terdapat pada [`docs/MODULE_NOTES.md`](docs/MODULE_NOTES.md).
 
-## 0. Kebutuhan
+## 1. Prasyarat
 
-* VM yang dicurigai: Ubuntu/Debian (pakai `dpkg`/`debsums`), root ext4, bash, akses **root**.
-  Jalanin `sudo apt install debsums` **sebelum** nanam trik, kalau nggak, baseline package-nya nggak ada.
-* Laptop analisis: Python 3.8+, lalu `pip install -r requirements.txt` (cuma `reportlab`, buat bikin PDF).
-* Opsional, tool tepercaya di "USB": `busybox` static, `avml`, `debugfs` (lihat di bawah).
+* VM yang diperiksa: Ubuntu atau Debian (menggunakan `dpkg` dan `debsums`), sistem berkas root ext4, bash, serta akses **root**. Jalankan `sudo apt install debsums` **sebelum** menanam trik latihan. Apabila tidak, baseline package tidak tersedia.
+* Laptop analisis: Python 3.8 atau lebih baru, kemudian jalankan `pip install -r requirements.txt` (hanya `reportlab`, untuk membuat PDF).
+* Opsional, peralatan tepercaya pada disk eksternal: `busybox` statis, `avml`, dan `debugfs`.
 
-## 1. Setup latihan (kerjain ini dulu)
+## 2. Persiapan Latihan
 
-1. **Bikin VM Ubuntu Server** (VirtualBox/VMware lokal, atau Azure B1s). Bikin **snapshot** bernama `clean`.
-2. **Tambah disk virtual kedua** (ini "USB eksternal" kita), lalu format dan mount:
+1. Buat **VM Ubuntu Server** (VirtualBox, VMware, atau Azure B1s), lalu buat **snapshot** bernama `clean`.
+2. Tambahkan **disk virtual kedua** sebagai pengganti disk eksternal, kemudian format dan mount:
    ```bash
-   lsblk                                   # cari disk barunya, mis. /dev/sdb
+   lsblk                                   # cari disk baru, misalnya /dev/sdb
    sudo mkfs.ext4 /dev/sdb && sudo mkdir -p /mnt/usb && sudo mount /dev/sdb /mnt/usb
    ```
-3. Copy kit ke disk itu: `sudo cp -r linux-ir-kit /mnt/usb/`. Kalau ada, taruh tool di
-   `/mnt/usb/toolkit/busybox` dan `/mnt/usb/toolkit/bin/{avml,debugfs}`.
-4. `sudo apt install debsums` di VM, lalu **snapshot lagi** (`clean+tools`).
+3. Salin perangkat ke disk tersebut dengan `sudo cp -r linux-ir-kit /mnt/usb/`. Apabila tersedia, letakkan peralatan tepercaya pada `/mnt/usb/toolkit/busybox` dan `/mnt/usb/toolkit/bin/{avml,debugfs}`.
+4. Jalankan `sudo apt install debsums` pada VM, lalu buat snapshot kedua (`clean+tools`).
 5. Tanam trik latihan:
    ```bash
    sudo /mnt/usb/linux-ir-kit/tools/plant_tricks.sh --yes-this-is-a-practice-vm
    ```
-   Buat reset: rollback snapshot, atau jalanin `cleanup_tricks.sh`.
+   Untuk mengembalikan kondisi awal, lakukan rollback snapshot atau jalankan `cleanup_tricks.sh`.
 
-## 2. Collect (di VM yang dicurigai, sebagai root)
-
-```bash
-sudo /mnt/usb/linux-ir-kit/m1_collect/collector.sh --out /mnt/usb/collection --case CASE-01 --examiner "Nama Lu"
-#   --no-memory      lewati dump RAM        --toolkit DIR   folder tool tepercaya
-```
-Collector **nolak jalan kalau `--out` ada di disk yang sama dengan `/`**. Urutan pengumpulan (order of volatility):
-RAM → jaringan → proses → state sistem → file persistence → metadata file system →
-baseline package → debugfs. Di akhir, dia nulis `SHA256SUMS`.
-
-## 3. Analisis (di laptop)
-
-Copy folder `collection/` dari USB, lalu:
-```bash
-./run_all.sh /path/ke/collection /path/ke/case CASE-01 "Nama Lu"
-```
-Buka `case/report.pdf`. `run_all.sh` ngelakuin: hash saat diterima (dan dibandingin dengan hash dari collector) →
-extract → detect → report → hash output → **verifikasi bukti masih utuh**.
-Tiap modul juga bisa dijalanin sendiri (`--help`).
-
-## 4. Tes
+## 3. Pengumpulan Bukti (pada VM yang diperiksa, sebagai root)
 
 ```bash
-python3 tests/test_unit.py                 # offline, nggak butuh VM: 23 pengecekan (semua aturan, parsing log)
-sudo tests/test_e2e.sh /mnt/usb            # di VM latihan: tanam → collect → analisis → cek hasil
+sudo /mnt/usb/linux-ir-kit/m1_collect/collector.sh --out /mnt/usb/collection --case CASE-01 --examiner "Nama Pemeriksa"
+#   --no-memory      melewati dump RAM        --toolkit DIR   folder peralatan tepercaya
 ```
 
-## 5. Apa yang sudah dan BELUM dites
+Collector menolak berjalan apabila `--out` berada pada disk yang sama dengan `/`. Urutan pengumpulan mengikuti order of volatility: RAM, jaringan, proses, kondisi sistem, berkas persistence, metadata sistem berkas, baseline package, dan debugfs. Pada akhir proses, collector menulis `SHA256SUMS`.
 
-Sudah dites (sandbox, Ubuntu 24.04, root): collector (tanpa avml/busybox/debugfs), custody chain
-dan deteksi tampering, parser, aturan detector R2-R4/R7 di file asli, PDF report, unit test untuk
-semua aturan (R1-R7) di data sintetis, dan end-to-end penuh dengan 8 trik yang ditanam.
+## 4. Analisis (pada laptop)
 
-**Belum dites di sini, cek di VM lu** (biasanya kejutan muncul di sini):
-* Dump RAM pakai `avml` (butuh root, ruang kosong di USB kira-kira sebesar RAM).
-* `debugfs` crtime di root ext4 asli, dan birth time dari `find -printf %B@` (butuh findutils 4.9+, Ubuntu 22.04+).
-* `busybox` static asli (flag `ps` dan `cp` bisa beda): collector akan fallback ke tool sistem dan nyatet di `meta/untrusted_tools.txt`.
-* Output `debsums -c` di image lu, dan `systemctl` di systemd yang beneran jalan.
-* Kalau tim demo pakai Atomic test selain yang ada di `plant_tricks.sh`, tambahin di `PATTERNS` dalam `persistence_parser.py`.
+Salin folder `collection/` dari disk eksternal, kemudian jalankan:
 
-## 6. Pembagian kerja (5 orang, satu modul per orang, commit kode sendiri)
+```bash
+./run_all.sh /path/ke/collection /path/ke/case CASE-01 "Nama Pemeriksa"
+```
 
-| Orang | Modul | Folder | Harus bisa jelasin |
+Buka `case/report.pdf`. Skrip `run_all.sh` melakukan hash saat bukti diterima (dan membandingkannya dengan hash dari collector), ekstraksi, deteksi, pelaporan, hash terhadap keluaran, lalu **verifikasi bahwa bukti tidak berubah**. Setiap modul juga dapat dijalankan secara terpisah (`--help`).
+
+## 5. Pengujian
+
+```bash
+python3 tests/test_unit.py                 # offline, tanpa VM: 23 pengecekan (seluruh aturan dan parsing log)
+sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: tanam, kumpulkan, analisis, verifikasi hasil
+```
+
+## 6. Status Pengujian
+
+Telah diuji pada lingkungan sandbox (Ubuntu 24.04, root): collector (tanpa avml, busybox, dan debugfs), custody chain beserta deteksi manipulasi, parser, aturan detektor R2 sampai R4 dan R7 pada berkas nyata, pembuatan PDF, pengujian unit untuk seluruh aturan (R1 sampai R7) pada data sintetis, serta pengujian end-to-end dengan delapan trik yang ditanam.
+
+**Belum diuji pada lingkungan tersebut dan perlu diperiksa pada VM sendiri:**
+
+* Dump RAM menggunakan `avml` (memerlukan root dan ruang kosong pada disk eksternal sebesar kurang lebih ukuran RAM).
+* `debugfs` crtime pada root ext4 yang sesungguhnya, serta birth time dari `find -printf %B@` (memerlukan findutils 4.9 atau lebih baru, yaitu Ubuntu 22.04 ke atas).
+* `busybox` statis yang sesungguhnya. Opsi `ps` dan `cp` dapat berbeda. Apabila terjadi perbedaan, collector menggunakan peralatan sistem dan mencatatnya pada `meta/untrusted_tools.txt`.
+* Keluaran `debsums -c` pada image yang digunakan, serta `systemctl` pada sistem dengan systemd yang berjalan.
+* Apabila tim penguji menggunakan Atomic test selain yang tersedia pada `plant_tricks.sh`, tambahkan pola baru pada `PATTERNS` di berkas `persistence_parser.py`.
+
+## 7. Pembagian Modul
+
+| Anggota | Modul | Folder | Materi yang perlu dikuasai |
 |---|---|---|---|
-| 1 | Collect | `m1_collect/` | order of volatility, kenapa cuma nulis ke USB, binary tepercaya, `run()` |
-| 2 | Protect | `m2_protect/` | SHA-256, hash chain, kenapa edit ketahuan, `ingest`/`verify` |
-| 3 | Extract | `m3_extract/` | di mana persistence bersembunyi, cara parse baris cron/systemd/authorized_keys |
-| 4 | Detect  | `m4_detect/` | atime/mtime/ctime/crtime, aturan R1-R7, false positive |
-| 5 | Report  | `m5_report/` | timeline UTC, bukti per temuan, banner integritas |
+| 1 | Collect | `m1_collect/` | order of volatility, alasan penulisan hanya ke disk eksternal, binary tepercaya, fungsi `run()` |
+| 2 | Protect | `m2_protect/` | SHA-256, hash chain, alasan perubahan dapat terdeteksi, perintah `ingest` dan `verify` |
+| 3 | Extract | `m3_extract/` | lokasi persistence, cara parsing baris cron, systemd, dan authorized_keys |
+| 4 | Detect | `m4_detect/` | atime, mtime, ctime, crtime, aturan R1 sampai R7, false positive |
+| 5 | Report | `m5_report/` | timeline UTC, bukti pada setiap temuan, banner integritas |
