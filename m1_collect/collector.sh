@@ -101,6 +101,21 @@ START_UTC=$(now); START_EPOCH=$(run date +%s)
 log "collector $VERSION started; out=$OUT toolkit=$TOOLKIT busybox=${BB:-none}"
 [ "$ALLOW_SAME" = 1 ] && log "WARN --allow-same-disk used (testing only)"
 
+# ---- STEP 0a: fingerprint this script and the trusted toolkit ----------------
+# Answers "why should anyone trust busybox/avml/debugfs?": their SHA-256 is recorded BEFORE they
+# are used for collection, so the examiner can compare against hashes from a known-good machine.
+# (SHA256SUMS at the end covers this file too, so it is protected like the rest of the evidence.)
+{
+  echo "# sha256  path   (computed on the suspect host by collector.sh, before the toolkit is used)"
+  for f in "$0" "$TOOLKIT/busybox" "$TOOLKIT"/bin/*; do
+    [ -f "$f" ] || continue
+    h=$(run sha256sum "$f" 2>/dev/null); h=${h%% *}
+    printf '%s  %s\n' "${h:-UNAVAILABLE}" "$f"
+  done
+} > "$OUT/meta/toolkit_hashes.txt"
+log "toolkit + collector fingerprints written to meta/toolkit_hashes.txt"
+[ -d "$TOOLKIT" ] || log "WARN toolkit dir not found: $TOOLKIT (all tools will be the suspect's own - see untrusted_tools.txt)"
+
 # ---- STEP 0: who/when/what (tiny, so do it first) --------------------------
 ROOTDEV=""
 while read -r dev mp rest; do [ "$mp" = "/" ] && ROOTDEV=$dev; done < /proc/mounts
@@ -130,9 +145,7 @@ while read -r dev mp rest; do [ "$mp" = "/" ] && ROOTDEV=$dev; done < /proc/moun
 if [ "$DO_MEMORY" = 1 ]; then
   if [ -x "$TOOLKIT/bin/avml" ]; then
     log "memory: avml -> $OUT/memory/mem.lime"
-    # newer avml needs the "acquire" subcommand; older builds take the file name directly
-    { "$TOOLKIT/bin/avml" acquire "$OUT/memory/mem.lime" || "$TOOLKIT/bin/avml" "$OUT/memory/mem.lime"; } \
-      >>"$OUT/meta/collector.log" 2>&1 \
+    "$TOOLKIT/bin/avml" "$OUT/memory/mem.lime" >>"$OUT/meta/collector.log" 2>&1 \
       || log "WARN avml failed (needs root; check free space on the USB)"
   else
     log "memory: skipped (no $TOOLKIT/bin/avml)"
@@ -154,7 +167,6 @@ cat /proc/net/tcp /proc/net/udp > "$OUT/volatile/15_proc_net_raw.txt" 2>/dev/nul
 # ---- STEP 3: processes ------------------------------------------------------
 log "step: processes"
 run ps -eo pid,ppid,user,etime,args > "$OUT/volatile/20_ps.txt" 2>>"$OUT/meta/collector.log" \
-  || run ps -o pid,ppid,user,args > "$OUT/volatile/20_ps.txt" 2>>"$OUT/meta/collector.log" \
   || run ps > "$OUT/volatile/20_ps.txt" 2>>"$OUT/meta/collector.log"
 # Read /proc directly: does not depend on a (possibly trojaned) ps.
 {
