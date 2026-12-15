@@ -58,7 +58,13 @@ Format data antarmodul dijelaskan pada [`CONTRACT.md`](CONTRACT.md). Penjelasan 
    lsblk                                   # cari disk baru, misalnya /dev/sdb
    sudo mkfs.ext4 /dev/sdb && sudo mkdir -p /mnt/usb && sudo mount /dev/sdb /mnt/usb
    ```
-3. Salin perangkat ke disk tersebut dengan `sudo cp -r linux-ir-kit /mnt/usb/`. Apabila tersedia, letakkan peralatan tepercaya pada `/mnt/usb/toolkit/busybox` dan `/mnt/usb/toolkit/bin/{avml,debugfs}`.
+3. Salin perangkat ke disk tersebut dengan `sudo cp -r linux-ir-kit /mnt/usb/`, lalu siapkan peralatan tepercaya di `m1_collect/toolkit/` (lokasi bawaan collector; lokasi lain dapat dipakai dengan `--toolkit DIR`):
+   ```bash
+   T=/mnt/usb/linux-ir-kit/m1_collect/toolkit
+   sudo mkdir -p $T/bin
+   sudo wget -O $T/bin/avml https://github.com/microsoft/avml/releases/download/v0.21.0/avml && sudo chmod +x $T/bin/avml
+   cd /tmp && apt download busybox-static && dpkg -x busybox-static_*.deb bb && sudo cp bb/usr/bin/busybox $T/busybox
+   ```
 4. Jalankan `sudo apt install debsums` pada VM, lalu buat snapshot kedua (`clean+tools`).
 5. Tanam trik latihan:
    ```bash
@@ -117,11 +123,10 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 * `tests/test_e2e.sh`: 12/12 lulus, baik dengan zona waktu UTC maupun Asia/Jakarta. Trik yang diuji: cron (crontab root dan cron.daily), systemd service, systemd timer, timer transient (`systemd-run`), SSH authorized key, akun baru, baris `.bashrc`, dan timestomp (`touch -t`, `touch -r`, tanggal 1970).
 * Baseline diff: 85 temuan yang sudah ada pada kondisi bersih dipindahkan ke Lampiran D; laporan utama hanya memuat 14 temuan yang seluruhnya berasal dari trik yang ditanam.
 * Deteksi manipulasi: perubahan 1 byte pada berkas bukti dan perubahan 1 entri pada `custody.jsonl` terdeteksi oleh `custody.py verify`.
+* Toolkit tepercaya: dump RAM 2 GB dengan `avml` 0.21.0 (subcommand `acquire`) dan `busybox` statis 1.36.1 dari disk eksternal; koleksi dengan dump RAM diverifikasi `INTACT`, dan pengujian end-to-end dengan busybox tetap 12/12. Tool yang tidak tersedia di busybox (`ss`, `lsof`, `systemctl`, `journalctl`, `find`, `dpkg-query`, `debsums`, `debugfs`) tetap memakai versi sistem dan tercatat di `meta/untrusted_tools.txt`.
 
 **Belum diuji:**
 
-* Dump RAM menggunakan `avml` (seluruh pengujian memakai `--no-memory`).
-* `busybox` statis dari toolkit tepercaya; pengujian memakai peralatan sistem, yang tercatat pada `meta/untrusted_tools.txt`.
 * Teknik persistence di luar daftar di atas, misalnya PAM, kernel module, udev rule, dan setuid. Teknik baru dapat ditambahkan pada `PATTERNS` di `persistence_parser.py`.
 
 ## 7. Pembagian Modul

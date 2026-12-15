@@ -130,7 +130,9 @@ while read -r dev mp rest; do [ "$mp" = "/" ] && ROOTDEV=$dev; done < /proc/moun
 if [ "$DO_MEMORY" = 1 ]; then
   if [ -x "$TOOLKIT/bin/avml" ]; then
     log "memory: avml -> $OUT/memory/mem.lime"
-    "$TOOLKIT/bin/avml" "$OUT/memory/mem.lime" >>"$OUT/meta/collector.log" 2>&1 \
+    # newer avml needs the "acquire" subcommand; older builds take the file name directly
+    { "$TOOLKIT/bin/avml" acquire "$OUT/memory/mem.lime" || "$TOOLKIT/bin/avml" "$OUT/memory/mem.lime"; } \
+      >>"$OUT/meta/collector.log" 2>&1 \
       || log "WARN avml failed (needs root; check free space on the USB)"
   else
     log "memory: skipped (no $TOOLKIT/bin/avml)"
@@ -152,6 +154,7 @@ cat /proc/net/tcp /proc/net/udp > "$OUT/volatile/15_proc_net_raw.txt" 2>/dev/nul
 # ---- STEP 3: processes ------------------------------------------------------
 log "step: processes"
 run ps -eo pid,ppid,user,etime,args > "$OUT/volatile/20_ps.txt" 2>>"$OUT/meta/collector.log" \
+  || run ps -o pid,ppid,user,args > "$OUT/volatile/20_ps.txt" 2>>"$OUT/meta/collector.log" \
   || run ps > "$OUT/volatile/20_ps.txt" 2>>"$OUT/meta/collector.log"
 # Read /proc directly: does not depend on a (possibly trojaned) ps.
 {
