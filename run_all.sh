@@ -2,17 +2,21 @@
 # =============================================================================
 # Analysis-laptop pipeline:  PROTECT (ingest) -> EXTRACT -> DETECT -> REPORT -> verify
 #
-#   ./run_all.sh <collection_dir> <case_dir> [case-id] [examiner]
+#   ./run_all.sh <collection_dir> <case_dir> [case-id] [examiner] [baseline_findings.json]
 #
 #   collection_dir  folder produced by m1_collect/collector.sh (copied from the USB)
 #   case_dir        where results go (custody.jsonl, persistence.json, suspects.csv, report.pdf ...)
 #                   must NOT be inside collection_dir (evidence stays untouched)
+#   baseline        optional: findings.json from a run on the CLEAN snapshot of the same VM;
+#                   findings already present there move to appendix D (baseline diff)
 # =============================================================================
 set -eu
 COL=${1:?usage: run_all.sh <collection_dir> <case_dir> [case-id] [examiner]}
 CASE=${2:?usage: run_all.sh <collection_dir> <case_dir> [case-id] [examiner]}
 CASE_ID=${3:-CASE-01}
 EXAMINER=${4:-examiner}
+BASELINE=${5:-}
+[ -z "$BASELINE" ] || [ -f "$BASELINE" ] || { echo "ERROR: baseline file not found: $BASELINE"; exit 1; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 COL=$(cd "$COL" && pwd)
 mkdir -p "$CASE"; CASE=$(cd "$CASE" && pwd)
@@ -33,8 +37,15 @@ step "4 DETECT: forged timestamps / changed package files"
 python3 "$HERE/m4_detect/timestamp_checker.py" --collection "$COL" --out "$CASE/suspects.csv"
 
 step "5 REPORT: timeline + PDF"
+BASE_ARGS=()
+if [ -n "$BASELINE" ]; then
+  [ "$BASELINE" -ef "$CASE/baseline_findings.json" ] || cp "$BASELINE" "$CASE/baseline_findings.json"   # keep the exact baseline used, next to the outputs
+  python3 "$HERE/m2_protect/custody.py" add --log "$LOG" --path "$CASE/baseline_findings.json" --base "$CASE" \
+          --action output --note "baseline reference (findings of the clean snapshot) used for the diff"
+  BASE_ARGS=(--baseline "$CASE/baseline_findings.json")
+fi
 python3 "$HERE/m5_report/report.py" --collection "$COL" --persistence "$CASE/persistence.json" \
-        --suspects "$CASE/suspects.csv" --custody "$LOG" --out "$CASE"
+        --suspects "$CASE/suspects.csv" --custody "$LOG" --out "$CASE" "${BASE_ARGS[@]}"
 
 step "2 PROTECT: hash the outputs, then verify the evidence is still unchanged"
 for f in persistence.json suspects.csv timeline.csv findings.json report.pdf; do

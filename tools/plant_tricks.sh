@@ -13,6 +13,7 @@
 #   cron-daily       T1053.003  script dropped in /etc/cron.daily
 #   systemd-timer    T1053.006  art-timer.service + art-timer.timer
 #   systemd-service  T1543.002  art-systemd-service.service
+#   systemd-transient T1053.006 transient timer via systemd-run (Atomic test 3), lives only in /run
 #   ssh-key          T1098.004  extra key appended to /root/.ssh/authorized_keys
 #   new-user         T1136.001  system account evil_user with a bash shell
 #   bashrc           T1546.004  line appended to /root/.bashrc
@@ -79,6 +80,17 @@ U
   ln -sf /etc/systemd/system/art-systemd-service.service /etc/systemd/system/multi-user.target.wants/art-systemd-service.service
   [ -d /run/systemd/system ] && { systemctl daemon-reload; systemctl start art-systemd-service.service; }
   say "systemd-service: art-systemd-service.service"
+fi
+if want systemd-transient; then
+  if [ -d /run/systemd/system ] && have systemd-run; then
+    systemd-run --unit=art-transient --on-calendar '*:0/1' /bin/sh -c 'echo "$(date) $(whoami)" >> /tmp/art-transient.log' >/dev/null 2>&1
+    say "systemd-transient: art-transient.timer (systemd-run)"
+  else                                # no running systemd (container): write what systemd-run would write
+    mkdir -p /run/systemd/transient
+    printf '# This is a transient unit file, created programmatically via the systemd API. Do not edit.\n[Unit]\nDescription=/bin/sh -c echo art\n\n[Timer]\nOnCalendar=*:0/1\nRemainAfterElapse=no\n' > /run/systemd/transient/art-transient.timer
+    printf '# This is a transient unit file, created programmatically via the systemd API. Do not edit.\n[Unit]\nDescription=/bin/sh -c echo art\n\n[Service]\nExecStart=\nExecStart="/bin/sh" "-c" "echo \\"$(date) $(whoami)\\" >> /tmp/art-transient.log"\n' > /run/systemd/transient/art-transient.service
+    say "systemd-transient: simulated files in /run/systemd/transient (no running systemd)"
+  fi
 fi
 if want ssh-key; then
   mkdir -p /root/.ssh && chmod 700 /root/.ssh

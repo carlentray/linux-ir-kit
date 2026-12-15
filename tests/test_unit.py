@@ -54,6 +54,7 @@ def build(base):
         L.append("\t".join([str(ino), "f", mode, "0", "0", "10", a, mt, ct, bt, path]))
     m(100, "/tmp/stomped.sh", "755", "%d.1234" % (T0 - 50), "%d.0000000000" % (T0 - 86400 * 400), "%d.5550" % (T0 - 3000), "%d.5550" % (T0 - 3000))   # R1 R4 R7 R2
     m(101, "/tmp/epoch.txt", "644", "0.0", "0.0000000000", "%d.77" % (T0 - 100), "%d.77" % (T0 - 100))                                  # R3
+    m(105, "/tmp/epoch_wib.txt", "644", "-25200.0", "-25200.0000000000", "%d.77" % (T0 - 100), "-1.-000000010")                      # R3, touch -t 1970 on a UTC+7 host
     m(102, "/tmp/normal.txt", "644", "%d.1" % (T0 - 100), "%d.222" % (T0 - 100), "%d.222" % (T0 - 100), "%d.222" % (T0 - 100))         # clean
     m(103, "/usr/bin/ls", "755", "%d.1" % (T0 - 100), "%d.0" % (T0 - 9e6), "%d.1" % (T0 - 100), "%d.1" % (T0 - 9e6))
     m(104, "/etc/odd.conf", "644", "%d.1" % T0, "%d.333" % (T0 - 20000), "%d.444" % (T0 - 20000), "%d.444" % (T0 - 20000))            # birth disagrees with debugfs (R5)
@@ -111,6 +112,7 @@ def main():
         ("R4 zero nanoseconds", "R4" in S.get("/tmp/stomped.sh", {}).get("reasons", "")),
         ("R7 exec in /tmp", "R7" in S.get("/tmp/stomped.sh", {}).get("reasons", "")),
         ("R3 epoch time", "R3" in S.get("/tmp/epoch.txt", {}).get("reasons", "")),
+        ("R3 negative epoch (UTC+7 host)", "R3" in S.get("/tmp/epoch_wib.txt", {}).get("reasons", "")),
         ("R5 find vs debugfs birth", "R5" in S.get("/etc/odd.conf", {}).get("reasons", "")),
         ("R6 debsums changed package binary", "R6" in S.get("/usr/bin/ls", {}).get("reasons", "")),
         ("clean file NOT flagged", "/tmp/normal.txt" not in S),

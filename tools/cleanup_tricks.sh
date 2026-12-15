@@ -4,7 +4,8 @@
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 if command -v crontab >/dev/null 2>&1; then crontab -l 2>/dev/null | grep -v 'art-evil.sh' | crontab - 2>/dev/null || crontab -r 2>/dev/null
 elif [ -f /var/spool/cron/crontabs/root ]; then sed -i '/art-evil.sh/d' /var/spool/cron/crontabs/root; fi
-[ -d /run/systemd/system ] && systemctl stop art-timer.timer art-systemd-service.service 2>/dev/null
+[ -d /run/systemd/system ] && systemctl stop art-timer.timer art-systemd-service.service art-transient.timer art-transient.service 2>/dev/null
+rm -f /run/systemd/transient/art-transient.timer /run/systemd/transient/art-transient.service
 rm -f /etc/cron.daily/art-cron-script \
       /etc/systemd/system/art-timer.service /etc/systemd/system/art-timer.timer \
       /etc/systemd/system/art-systemd-service.service \

@@ -184,6 +184,14 @@ if have systemctl; then
   run systemctl list-timers --all --no-pager > "$OUT/volatile/41_systemd_timers.txt" 2>>"$OUT/meta/collector.log"
   run systemctl list-unit-files --no-pager > "$OUT/volatile/42_systemd_unit_files.txt" 2>>"$OUT/meta/collector.log"
 fi
+# Transient units made with `systemd-run --on-calendar ...` (Atomic T1053.006 tests 2 and 3) live
+# only in RAM-backed /run and are gone after a reboot, so grab them here, not with the files below.
+for d in /run/systemd/transient /run/user/*/systemd/transient; do
+  [ -d "$d" ] || continue
+  copy_path "$d"
+  run find "$d" -maxdepth 1 -type f -printf '%i\t%y\t%m\t%U\t%G\t%s\t%A@\t%T@\t%C@\t%B@\t%p\n' \
+    >> "$OUT/volatile/43_transient_units_meta.tsv" 2>>"$OUT/meta/collector.log"
+done
 run ls -laR /tmp /var/tmp /dev/shm > "$OUT/volatile/50_tmp_listing.txt" 2>>"$OUT/meta/collector.log" || true
 
 # ---- STEP 5: configuration files that can hold persistence ------------------

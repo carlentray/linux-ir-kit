@@ -7,6 +7,9 @@ Inputs  (all read-only)
   --persistence persistence.json     module 3 output
   --suspects    suspects.csv         module 4 output
   --custody     custody.jsonl        module 2 output (chain is re-verified here)
+  --baseline    findings.json        optional: findings.json of a run on the CLEAN snapshot of the
+                                     same machine.  Findings that were already there are moved to
+                                     an appendix, so the main report shows only what changed.
 Outputs (written to --out)
   timeline.csv   every event in UTC, sorted
   findings.json  machine-readable findings
@@ -149,8 +152,36 @@ def build_findings(pers, suspects):
     return findings
 
 
+# ----------------------------------------------------------------- baseline diff
+def fingerprint(f):
+    """What makes a finding 'the same' on two machines states.
+    Persistence: the file and the line that was found.  Timestamp-only: the file and its mtime,
+    so an existing file that is re-stamped (touch -r) counts as new."""
+    if f.get("source_module") == "4-detect":
+        return (f["path"], "", f["times"].get("mtime_utc") or "")
+    return (f["path"], (f.get("excerpt") or "").strip(), "")
+
+
+def apply_baseline(findings, baseline_path):
+    """Split findings into (new, already_on_baseline, info).  IDs: F-xxx new, B-xxx baseline."""
+    with open(baseline_path, encoding="utf-8") as fh:
+        base = json.load(fh)
+    known = {fingerprint(f) for f in base.get("findings", []) + base.get("baseline_findings", [])}
+    new = [f for f in findings if fingerprint(f) not in known]
+    old = [f for f in findings if fingerprint(f) in known]
+    for n, f in enumerate(new, 1):
+        f["id"] = "F-%03d" % n
+    for n, f in enumerate(old, 1):
+        f["id"] = "B-%03d" % n
+        f["baseline"] = True
+    info = {"file": os.path.abspath(baseline_path), "sha256": sha256_file(baseline_path)[0],
+            "baseline_collected_utc": base.get("collection_start_utc"),
+            "baseline_findings": len(known), "suppressed": len(old), "new": len(new)}
+    return new, old, info
+
+
 # ----------------------------------------------------------------- timeline
-def build_timeline(col, findings, pers):
+def build_timeline(col, findings, pers, since=None):
     ev = []
 
     def add(ts, source, event, fid="", detail="", flag=""):
@@ -177,6 +208,8 @@ def build_timeline(col, findings, pers):
         if t.get("ctime_utc"):
             add(t["ctime_utc"], "filesystem", "Inode changed (ctime%s): %s" % (", most likely the REAL last change" if stomp else "", f["path"]), fid)
     for e in pers.get("log_events", []):
+        if since and e["ts_utc"] and e["ts_utc"] < since:
+            continue                               # already in the logs when the clean baseline was taken
         if e["severity"] != "info" or e["kind"] in ("ssh-login", "sudo-command", "account-created"):
             add(e["ts_utc"], e["source"], "%s: %s" % (e["kind"], e["summary"]), detail=e["raw"][:160])
     seen, out = set(), []
@@ -189,7 +222,7 @@ def build_timeline(col, findings, pers):
 
 
 # -------------------------------------------------------------------- PDF
-def build_pdf(path, col, integrity, findings, timeline, pers, sha):
+def build_pdf(path, col, integrity, findings, timeline, pers, sha, base_info=None, base_old=()):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -255,6 +288,11 @@ def build_pdf(path, col, integrity, findings, timeline, pers, sha):
     st.append(P("%d findings need attention (%d high, %d medium). A further %d low-severity items are listed in the appendix for review. "
                 "Persistence mechanisms and timestamp tampering are reported separately below; each finding names the evidence file, "
                 "its SHA-256 from the custody log, and the rule that fired." % (len(findings), cnt["high"], cnt["medium"], low)))
+    if base_info:
+        st.append(Paragraph("<b>Baseline diff.</b> " + escape("Compared with a run on the clean snapshot of this machine (collected %s, findings.json SHA-256 %s...). "
+                    "%d findings were already present there and are listed in Appendix D, not above; %d are new since the baseline. "
+                    "Log events older than the baseline are left out of the timeline." % (
+                        base_info.get("baseline_collected_utc") or "?", base_info["sha256"][:16], base_info["suppressed"], base_info["new"])), body))
     rows = [[P("ID", small), P("Sev", small), P("Finding", small), P("ATT&CK", small)]]
     for f in findings:
         rows.append([P(f["id"], small), Paragraph('<font color="%s"><b>%s</b></font>' % (sevcol[f["severity"]].hexval().replace("0x", "#"), f["severity"].upper()), small),
@@ -336,6 +374,19 @@ def build_pdf(path, col, integrity, findings, timeline, pers, sha):
         st.append(P("- " + line, small))
     st.append(Paragraph("C. Custody log anchors", h3))
     st.append(P("First entry hash: %s\nLast entry hash:  %s\nEntries: %d" % (integrity["first_hash"], integrity["last_hash"], integrity["entries"]), mono))
+    if base_info:
+        st.append(Paragraph("D. Already present on the clean baseline (%d)" % len(base_old), h3))
+        st.append(P("Same file and same content (or same mtime) as in the baseline run, so not caused by the incident. "
+                    "Baseline file: %s  SHA-256 %s" % (base_info["file"], base_info["sha256"]), small))
+        if base_old:
+            rows = [[P("ID", small), P("Sev", small), P("Finding", small)]]
+            for f in list(base_old)[:200]:
+                rows.append([P(f["id"], small), P(f["severity"], small), P(f["title"], small)])
+            t = Table(rows, colWidths=[14 * mm, 16 * mm, 150 * mm], repeatRows=1)
+            t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.25, colors.lightgrey), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+            st.append(t)
+            if len(base_old) > 200:
+                st.append(P("... %d more in findings.json" % (len(base_old) - 200), small))
     doc.build(st, onFirstPage=footer, onLaterPages=footer)
 
 
@@ -347,6 +398,7 @@ def main():
     ap.add_argument("--suspects", required=True)
     ap.add_argument("--custody", required=True)
     ap.add_argument("--out", required=True, help="output directory (not inside the collection)")
+    ap.add_argument("--baseline", help="findings.json from a run on the clean snapshot (optional)")
     a = ap.parse_args()
     col = Collection(a.collection)
     if os.path.abspath(a.out).startswith(col.root + os.sep):
@@ -358,17 +410,23 @@ def main():
         suspects = list(csv.DictReader(f))
     integrity, sha = check_integrity(a.custody, col.root)
     findings = build_findings(pers, suspects)
-    timeline = build_timeline(col, findings, pers)
+    base_info, base_old = None, []
+    if a.baseline:
+        findings, base_old, base_info = apply_baseline(findings, a.baseline)
+    timeline = build_timeline(col, findings, pers, since=(base_info or {}).get("baseline_collected_utc"))
     with open(os.path.join(a.out, "timeline.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["ts_utc", "source", "event", "finding", "detail", "flag"])
         w.writeheader()
         w.writerows(timeline)
     with open(os.path.join(a.out, "findings.json"), "w", encoding="utf-8") as f:
-        json.dump({"integrity": integrity, "findings": findings}, f, indent=2)
-    build_pdf(os.path.join(a.out, "report.pdf"), col, integrity, findings, timeline, pers, sha)
+        json.dump({"integrity": integrity, "collection_start_utc": col.info.get("collection_start_utc"),
+                   "baseline": base_info, "findings": findings, "baseline_findings": base_old}, f, indent=2)
+    build_pdf(os.path.join(a.out, "report.pdf"), col, integrity, findings, timeline, pers, sha, base_info, base_old)
     print("findings: %d (high=%d medium=%d)  timeline events: %d  integrity: %s" % (
         len(findings), sum(f["severity"] == "high" for f in findings), sum(f["severity"] == "medium" for f in findings),
         len(timeline), "VERIFIED" if integrity["ok"] else "FAILED"))
+    if base_info:
+        print("baseline diff: %d already on the clean baseline (appendix D), %d new" % (base_info["suppressed"], base_info["new"]))
 
 
 if __name__ == "__main__":

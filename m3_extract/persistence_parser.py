@@ -200,6 +200,15 @@ class Parser:
         scan_dirs = [("/etc/systemd/system", 1), ("/usr/lib/systemd/system", 1)]
         for user, home in c.homes():
             scan_dirs.append((home + "/.config/systemd/user", 1))
+        # transient units (systemd-run): system level and per-user level, both under /run
+        scan_dirs.append(("/run/systemd/transient", 1))
+        for uid in sorted(c.listdir("/run/user")):
+            scan_dirs.append(("/run/user/%s/systemd/transient" % uid, 1))
+        uid_name = {}
+        for line in (c.read("/etc/passwd") or "").splitlines():
+            f = line.split(":")
+            if len(f) > 2:
+                uid_name.setdefault(f[2], f[0])
         unit_items = {}
         for base, w_unowned in scan_dirs:
             for p in c.walk(base):
@@ -225,6 +234,13 @@ class Parser:
                 wanted = [v for k, v in u.get("Install", []) if k == "WantedBy"]
                 kind = "systemd-timer" if name.endswith(".timer") else "systemd-service"
                 owner = "root" if not base.endswith("/user") else base.split("/")[2] if base.startswith("/home") else "root"
+                transient = base.endswith("/systemd/transient")
+                if transient:
+                    if base.startswith("/run/user/"):
+                        uid = base.split("/")[3]
+                        owner = uid_name.get(uid, "uid " + uid)
+                    ind.append({"name": "transient-unit", "weight": 3,
+                                "why": "made at runtime with systemd-run: no file in /etc, gone after reboot"})
                 it = self.add("systemd", p, text.strip(), owner=owner, subcat=kind, indicators=ind,
                               details={"unit": name, "exec": execs, "wanted_by": wanted,
                                        "timer": {k: v for k, v in u.get("Timer", [])} if kind == "systemd-timer" else None,

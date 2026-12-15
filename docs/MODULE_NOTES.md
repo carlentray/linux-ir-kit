@@ -10,6 +10,9 @@
 * `/proc` is read directly (`21_proc_detail.tsv`) so a trojaned `ps` cannot hide a process.
 * `find -printf` records **atime/mtime/ctime/birth time before copying**, because copying changes the copy's times.
 * Finishes with `SHA256SUMS`; nothing is written afterwards.
+* *Transient units*: `systemd-run --on-calendar ...` writes its timer/service only to `/run/systemd/transient`
+  (or `/run/user/<uid>/systemd/transient` with `--user`). `/run` is a RAM disk and is wiped at reboot,
+  so these are copied in the volatile step, not with the other files (Atomic T1053.006 tests 2 and 3).
 
 **Likely questions**
 * *Why not just `cp -r /` ?* It changes atimes, is slow, writes nothing about volatile state and may overwrite evidence.
@@ -33,6 +36,8 @@
 systemd services/timers (+ the service a timer starts), `authorized_keys`, accounts (`passwd`, `shadow`, `group`, `sudoers`),
 shell start-up files (diffed against `/etc/skel` so only *added* lines show), `ld.so.preload`, `rc.local`, init scripts, motd, autostart,
 the live process table, and `auth.log`/journal events (useradd, sudo, ssh login, cron runs).
+Transient systemd units from `/run/.../systemd/transient` go through the same unit parser and get an extra
+`transient-unit` indicator (weight 3): nothing in `/etc` points to them, which is exactly why an attacker likes them.
 **Scoring.** `PATTERNS` adds weights (download-and-pipe-to-shell = 5, `/dev/tcp` = 5, runs from `/tmp` = 2 ...). Weights add up; >=5 high.
 **Design choices**: password hashes are never copied; "not owned by any package" (from `dpkg` file lists) is a weak signal; `--known-good-keys` lets you whitelist fingerprints.
 
@@ -52,7 +57,15 @@ Only files *not owned by a package* are checked with R1-R4 (packages legitimatel
 **What it does.** Merges findings, re-verifies the custody chain and every evidence hash, builds one **UTC timeline** and a PDF.
 **Key ideas**: every finding shows path/line, rule(s), ATT&CK id, timestamps and the SHA-256 from the custody log; the first page says VERIFIED/FAILED;
 a forged mtime is plotted as "claimed" and the matching **ctime row marks the likely real time**; a cron/systemd entry that runs a forged file is cross-linked ("runs-forged-file").
+**Baseline diff** (`--baseline`, 5th argument of `run_all.sh`): findings from a run on the clean snapshot are matched by a
+fingerprint - persistence: file + the line found; timestamp-only: file + mtime (so re-stamping an old file with `touch -r`
+still counts as new). Matches move to Appendix D; the main report keeps only what changed. The baseline file is copied into
+the case folder and hashed into `custody.jsonl`, so anyone can check which baseline was used.
+
 **Likely questions**: Why UTC everywhere? What does the report do if evidence changed? (page 1 turns red, "do not trust".) Why are low items only in the appendix?
+Why baseline diff? (a real server already has odd-looking but normal files; comparing with its own clean state removes them.)
+Can it hide an attack? (only if the attacker's change was already there when the baseline was taken, so the baseline must come
+from a known-clean moment; everything suppressed is still listed in Appendix D.)
 
 ## Demo tips
 * The demo team plants 3 Atomic Red Team tricks on *your* VM: run collect -> `run_all.sh` live; keep the snapshot so you can redo it.

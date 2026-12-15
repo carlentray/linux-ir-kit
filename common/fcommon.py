@@ -9,13 +9,16 @@ from datetime import datetime, timezone, timedelta
 
 # ---------------------------------------------------------------- time helpers
 def parse_epoch(s):
-    """'1797105464.8019306600' -> (sec, nsec).  None when unknown (-1, blank)."""
+    """'1797105464.8019306600' -> (sec, nsec).  None when unknown (-1, blank).
+
+    Negative values are real pre-1970 times, e.g. `touch -t 197001010000` on a
+    host in UTC+7 (WIB) gives -25200.  Only find's "-1" marker means unknown."""
     s = (s or "").strip()
-    if not s or s.startswith("-"):
-        return None
     a, _, b = s.partition(".")
+    if not s or a == "-1":
+        return None
     try:
-        return int(a), int((b + "000000000")[:9])
+        return int(a), int((b.lstrip("-") + "000000000")[:9])
     except ValueError:
         return None
 
