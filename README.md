@@ -85,24 +85,44 @@ Salin folder `collection/` dari disk eksternal, kemudian jalankan:
 
 Buka `case/report.pdf`. Skrip `run_all.sh` melakukan hash saat bukti diterima (dan membandingkannya dengan hash dari collector), ekstraksi, deteksi, pelaporan, hash terhadap keluaran, lalu **verifikasi bahwa bukti tidak berubah**. Setiap modul juga dapat dijalankan secara terpisah (`--help`).
 
+### Mode baseline diff
+
+Sebelum VM diserahkan ke tim penanam, kumpulkan dan analisis kondisi bersihnya terlebih dahulu. Setelah trik ditanam, analisis ulang dengan `findings.json` dari kondisi bersih sebagai argumen kelima:
+
+```bash
+# 1. VM masih bersih
+sudo .../collector.sh --out /mnt/usb/baseline --case CASE-01-BASE --examiner "Nama"
+./run_all.sh /mnt/usb/baseline /mnt/usb/case-base CASE-01-BASE "Nama"
+# 2. setelah trik ditanam
+sudo .../collector.sh --out /mnt/usb/collection --case CASE-01 --examiner "Nama"
+./run_all.sh /mnt/usb/collection /mnt/usb/case CASE-01 "Nama" /mnt/usb/case-base/findings.json
+```
+
+Temuan yang sudah ada pada kondisi bersih dipindahkan ke Lampiran D, sehingga bagian utama laporan hanya berisi perubahan sejak baseline. Salinan baseline disimpan sebagai `case/baseline_findings.json` dan hash-nya dicatat di `custody.jsonl`.
+
 ## 5. Pengujian
 
 ```bash
-python3 tests/test_unit.py                 # offline, tanpa VM: 23 pengecekan (seluruh aturan dan parsing log)
-sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: tanam, kumpulkan, analisis, verifikasi hasil
+python3 tests/test_unit.py                 # offline, tanpa VM: 24 pengecekan (seluruh aturan dan parsing log)
+sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, tanam, kumpulkan, analisis dengan baseline diff, verifikasi hasil
 ```
 
 ## 6. Status Pengujian
 
-Telah diuji pada lingkungan sandbox (Ubuntu 24.04, root): collector (tanpa avml, busybox, dan debugfs), custody chain beserta deteksi manipulasi, parser, aturan detektor R2 sampai R4 dan R7 pada berkas nyata, pembuatan PDF, pengujian unit untuk seluruh aturan (R1 sampai R7) pada data sintetis, serta pengujian end-to-end dengan delapan trik yang ditanam.
+**Pengujian awal (versi pertama, lingkungan sandbox Ubuntu 24.04, root):** collector (tanpa avml, busybox, dan debugfs), custody chain beserta deteksi manipulasi, parser, aturan detektor R2 sampai R4 dan R7 pada berkas nyata, pembuatan PDF, pengujian unit untuk seluruh aturan (R1 sampai R7) pada data sintetis, serta pengujian end-to-end dengan delapan trik yang ditanam.
 
-**Belum diuji pada lingkungan tersebut dan perlu diperiksa pada VM sendiri:**
+**Pengujian versi terbaru (VM Ubuntu Server 24.04.5 di VirtualBox, root ext4 tanpa LVM, systemd aktif, `debsums` terpasang, disk kedua sebagai pengganti disk eksternal):**
 
-* Dump RAM menggunakan `avml` (memerlukan root dan ruang kosong pada disk eksternal sebesar kurang lebih ukuran RAM).
-* `debugfs` crtime pada root ext4 yang sesungguhnya, serta birth time dari `find -printf %B@` (memerlukan findutils 4.9 atau lebih baru, yaitu Ubuntu 22.04 ke atas).
-* `busybox` statis yang sesungguhnya. Opsi `ps` dan `cp` dapat berbeda. Apabila terjadi perbedaan, collector menggunakan peralatan sistem dan mencatatnya pada `meta/untrusted_tools.txt`.
-* Keluaran `debsums -c` pada image yang digunakan, serta `systemctl` pada sistem dengan systemd yang berjalan.
-* Apabila tim penguji menggunakan Atomic test selain yang tersedia pada `plant_tricks.sh`, tambahkan pola baru pada `PATTERNS` di berkas `persistence_parser.py`.
+* `tests/test_unit.py`: 24/24 lulus.
+* `tests/test_e2e.sh`: 12/12 lulus, baik dengan zona waktu UTC maupun Asia/Jakarta. Trik yang diuji: cron (crontab root dan cron.daily), systemd service, systemd timer, timer transient (`systemd-run`), SSH authorized key, akun baru, baris `.bashrc`, dan timestomp (`touch -t`, `touch -r`, tanggal 1970).
+* Baseline diff: 85 temuan yang sudah ada pada kondisi bersih dipindahkan ke Lampiran D; laporan utama hanya memuat 14 temuan yang seluruhnya berasal dari trik yang ditanam.
+* Deteksi manipulasi: perubahan 1 byte pada berkas bukti dan perubahan 1 entri pada `custody.jsonl` terdeteksi oleh `custody.py verify`.
+
+**Belum diuji:**
+
+* Dump RAM menggunakan `avml` (seluruh pengujian memakai `--no-memory`).
+* `busybox` statis dari toolkit tepercaya; pengujian memakai peralatan sistem, yang tercatat pada `meta/untrusted_tools.txt`.
+* Teknik persistence di luar daftar di atas, misalnya PAM, kernel module, udev rule, dan setuid. Teknik baru dapat ditambahkan pada `PATTERNS` di `persistence_parser.py`.
 
 ## 7. Pembagian Modul
 
