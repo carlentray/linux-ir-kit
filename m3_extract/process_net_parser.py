@@ -190,17 +190,26 @@ class ProcessNetParser:
         path = self.col.rel("volatile", "20_ps.txt")
         if not os.path.isfile(path):
             return
+        # Column layout comes from the header line: procps "ps -eo pid,ppid,user,etime,args" prints
+        # PID PPID USER ELAPSED COMMAND, busybox (no etime) prints PID PPID USER COMMAND or PID USER TIME COMMAND.
+        cols = ["PID", "PPID", "USER", "ELAPSED", "COMMAND"]
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             for n, line in enumerate(f, 1):
                 s = line.strip()
-                if not s or s.startswith("PID "):
+                if not s:
                     continue
-                parts = s.split(None, 4)
-                if len(parts) < 5 or not parts[0].isdigit():
+                if s.startswith("PID"):
+                    cols = s.split()
                     continue
-                pid, ppid, user, etime, args = parts
+                parts = s.split(None, len(cols) - 1)
+                if len(parts) < len(cols) or not parts[0].isdigit():
+                    continue
+                row = dict(zip(cols, parts))
+                pid = row.get("PID", "")
                 self.ps_rows[pid] = {
-                    "pid": pid, "ppid": ppid, "user": user, "etime": etime, "args": args, "line_no": n,
+                    "pid": pid, "ppid": row.get("PPID", ""), "user": row.get("USER", ""),
+                    "etime": row.get("ELAPSED", row.get("TIME", "")),
+                    "args": row.get("COMMAND", row.get("CMD", row.get("ARGS", ""))), "line_no": n,
                 }
 
     def parse_ss_netstat(self):
