@@ -126,6 +126,10 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 * `tests/test_e2e.sh`: versi akhir 15/15 lulus. Trik yang diuji: cron (crontab root dan cron.daily), systemd service, systemd timer, timer transient (`systemd-run`), SSH authorized key, akun baru, baris `.bashrc`, timestomp (`touch -t`, `touch -r`, tanggal 1970), brute-force SSH dan eskalasi `sudo`, program di `/tmp` dengan port 31337, dan perintah berisiko di `.bash_history`.
 * Baseline diff (versi akhir): 130 temuan kondisi bersih dipindahkan ke Lampiran D; laporan utama memuat 23 temuan, 22 di antaranya dari trik yang ditanam (1 sisanya efek skrip pembersih pengujian).
 * `tools/preflight.sh`: READY (12 OK, 1 WARN: `debugfs` belum ada di toolkit).
+* Zona waktu: versi sebelumnya (12 pengecekan) juga lulus 12/12 dengan zona waktu Asia/Jakarta, untuk memastikan perbaikan bug epoch negatif.
+* Deteksi manipulasi: perubahan 1 byte pada berkas bukti dan perubahan 1 entri pada `custody.jsonl` terdeteksi oleh `custody.py verify`.
+* Toolkit tepercaya: dump RAM 2 GB dengan `avml` 0.21.0 (subcommand `acquire`) dan `busybox` statis 1.36.1; koleksi dengan dump RAM diverifikasi `INTACT`. Tool yang tidak tersedia di busybox tetap memakai versi sistem dan tercatat di `meta/untrusted_tools.txt`.
+
 
 **Belum diuji:**
 
@@ -139,4 +143,4 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 | 2 | Protect | `m2_protect/` | SHA-256, hash chain, alasan perubahan dapat terdeteksi, perintah `ingest` dan `verify` |
 | 3 | Extract | `m3_extract/` | lokasi persistence, parsing cron/systemd/authorized_keys, parsing `auth.log`/`wtmp`/`btmp`/`lastlog`, korelasi `/proc`+`ss`+`lsof`, serta ekstraksi `.bash_history`/`.zsh_history` |
 | 4 | Detect | `m4_detect/` | atime, mtime, ctime, crtime, aturan R1 sampai R7, false positive |
-| 5 | Report | `m5_report/` | timeline UTC, bukti pada setiap temuan, banner integritas |
+| 4 | Report | `m5_report/` | timeline UTC, bukti pada setiap temuan, banner integritas |
