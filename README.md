@@ -143,4 +143,4 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 | 2 | Protect | `m2_protect/` | SHA-256, hash chain, alasan perubahan dapat terdeteksi, perintah `ingest` dan `verify` |
 | 3 | Extract | `m3_extract/` | lokasi persistence, parsing cron/systemd/authorized_keys, parsing `auth.log`/`wtmp`/`btmp`/`lastlog`, korelasi `/proc`+`ss`+`lsof`, serta ekstraksi `.bash_history`/`.zsh_history` |
 | 4 | Detect | `m4_detect/` | atime, mtime, ctime, crtime, aturan R1 sampai R7, false positive |
-| 5 | Report | `m5_report/` | timeline UTC, bukti pada setiap temuan, banner integritas |
+| 4 | Report | `m5_report/` | timeline UTC, bukti pada setiap temuan, banner integritas |
