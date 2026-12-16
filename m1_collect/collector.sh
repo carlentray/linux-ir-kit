@@ -162,7 +162,7 @@ run ss -ltnup > "$OUT/volatile/11_ss_listening.txt" 2>>"$OUT/meta/collector.log"
 run ip addr > "$OUT/volatile/12_ip_addr.txt" 2>>"$OUT/meta/collector.log" || true
 run ip route > "$OUT/volatile/13_ip_route.txt" 2>>"$OUT/meta/collector.log" || true
 run ip neigh > "$OUT/volatile/14_arp.txt" 2>>"$OUT/meta/collector.log" || true
-cat /proc/net/tcp /proc/net/udp > "$OUT/volatile/15_proc_net_raw.txt" 2>/dev/null
+cat /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6 > "$OUT/volatile/15_proc_net_raw.txt" 2>/dev/null
 
 # ---- STEP 3: processes ------------------------------------------------------
 log "step: processes"
@@ -192,6 +192,8 @@ cat /proc/mounts  > "$OUT/volatile/31_mounts.txt" 2>/dev/null
 run df -P > "$OUT/volatile/32_df.txt" 2>>"$OUT/meta/collector.log" || true
 run who -a > "$OUT/volatile/33_who.txt" 2>>"$OUT/meta/collector.log" || true
 run last -F > "$OUT/volatile/34_last.txt" 2>>"$OUT/meta/collector.log" || true
+have lastb && run lastb -F > "$OUT/volatile/34b_lastb.txt" 2>>"$OUT/meta/collector.log" || true
+have lastlog && run lastlog > "$OUT/volatile/34c_lastlog.txt" 2>>"$OUT/meta/collector.log" || true
 run lsof -nP > "$OUT/volatile/35_lsof.txt" 2>>"$OUT/meta/collector.log" || true
 cat /proc/sys/kernel/tainted > "$OUT/volatile/36_tainted.txt" 2>/dev/null
 if have systemctl; then
@@ -224,7 +226,7 @@ done
 for h in /root /home/*; do
   [ -d "$h" ] || continue
   for f in .bashrc .bash_profile .bash_login .profile .bash_logout .zshrc .zprofile .pam_environment \
-           .ssh .config/systemd .config/autostart .bash_history .zsh_history .viminfo .python_history; do
+           .ssh .config/systemd .config/autostart .bash_history .zsh_history .ash_history .viminfo .python_history; do
     copy_path "$h/$f"
   done
 done

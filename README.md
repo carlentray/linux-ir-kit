@@ -18,8 +18,8 @@ Perangkat ini bekerja dalam lima tahap:
 
 1. **Pengumpulan bukti** dari server yang masih menyala tanpa menulis apa pun ke disk server tersebut. Hasil pengumpulan disimpan pada disk eksternal.
 2. **Pengamanan bukti** menggunakan hash SHA-256 dan custody log yang saling terhubung (hash chain), sehingga setiap perubahan pada bukti atau log dapat terdeteksi.
-3. **Ekstraksi bukti** menjadi catatan yang mudah dibaca, antara lain cron job, service systemd, SSH key, akun pengguna, dan konfigurasi shell.
-4. **Deteksi hal mencurigakan**, yaitu mekanisme persistence (cara penyerang mempertahankan akses) serta file yang stempel waktunya dipalsukan (timestomping).
+3. **Ekstraksi bukti** menjadi catatan yang mudah dibaca, antara lain mekanisme persistence (`cron`, `systemd`, kunci SSH, akun, konfigurasi shell), jejak autentikasi (`auth.log`/`secure`, `wtmp`, `btmp`, `lastlog`, `sudo`), korelasi proses & jaringan (`/proc`, `ps`, `ss`/`netstat`, `lsof`), serta riwayat perintah shell (`.bash_history`, `.zsh_history`).
+4. **Deteksi hal mencurigakan**, yaitu mekanisme persistence, brute-force & eskalasi `sudo`, reverse shell / koneksi C2, perintah riwayat shell berisiko, serta file yang stempel waktunya dipalsukan (timestomping).
 5. **Pelaporan** berupa satu timeline berbasis UTC dan berkas `report.pdf`, dengan setiap temuan disertai bukti dan nilai hash-nya.
 
 Pada saat demo, tim lain akan menanam tiga teknik persistence (Atomic Red Team) pada mesin virtual (VM) kami, dan perangkat ini harus dapat menemukannya.
@@ -28,7 +28,7 @@ Pada saat demo, tim lain akan menanam tiga teknik persistence (Atomic Red Team) 
  VM yang diperiksa (live)     disk eksternal / disk kedua       laptop analisis
  ┌──────────────────┐ tulis  ┌──────────────────────┐ salin  ┌─────────────────────────────┐
  │ 1 COLLECT        │───────▶│ collection/          │───────▶│ 2 PROTECT  hash + custody   │
- │ collector.sh     │        │ + SHA256SUMS         │        │ 3 EXTRACT  persistence.json │
+ │ collector.sh     │        │ + SHA256SUMS         │        │ 3 EXTRACT  pers/auth/net/sh │
  └──────────────────┘        └──────────────────────┘        │ 4 DETECT   suspects.csv     │
                                                              │ 5 REPORT   report.pdf       │
                                                              └─────────────────────────────┘
@@ -38,7 +38,10 @@ Pada saat demo, tim lain akan menanam tiga teknik persistence (Atomic Red Team) 
 |----|-------|--------|----------|
 | 1 | Collect | `m1_collect/collector.sh` | `collection/` (+ `SHA256SUMS`) |
 | 2 | Protect | `m2_protect/custody.py` | `custody.jsonl` (hash chain, hanya dapat ditambah) |
-| 3 | Extract | `m3_extract/persistence_parser.py` | `persistence.json` |
+| 3 | Extract (Persistence) | `m3_extract/persistence_parser.py` | `persistence.json` |
+| 3b | Extract (Auth & Login) | `m3_extract/auth_parser.py` | `auth.json` |
+| 3c | Extract (Process & Net) | `m3_extract/process_net_parser.py` | `process_net.json` |
+| 3d | Extract (Shell History) | `m3_extract/shell_history_parser.py` | `shell_history.json` |
 | 4 | Detect | `m4_detect/timestamp_checker.py` | `suspects.csv` |
 | 5 | Report | `m5_report/report.py` | `timeline.csv`, `findings.json`, `report.pdf` |
 
@@ -109,8 +112,8 @@ Temuan yang sudah ada pada kondisi bersih dipindahkan ke Lampiran D, sehingga ba
 ## 5. Pengujian
 
 ```bash
-python3 tests/test_unit.py                 # offline, tanpa VM: 24 pengecekan (seluruh aturan dan parsing log)
-sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, tanam, kumpulkan, analisis dengan baseline diff, verifikasi hasil
+python3 tests/test_unit.py                 # offline, tanpa VM: 45 pengecekan (persistence, auth/wtmp/btmp/lastlog, proses/net, history, R1-R7, merge report)
+sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, tanam (termasuk auth-log, proc-net, shell-history), kumpulkan, analisis dengan baseline diff, verifikasi hasil
 ```
 
 ## 6. Status Pengujian
@@ -135,6 +138,6 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 |---|---|---|---|
 | 1 | Collect | `m1_collect/` | order of volatility, alasan penulisan hanya ke disk eksternal, binary tepercaya, fungsi `run()` |
 | 2 | Protect | `m2_protect/` | SHA-256, hash chain, alasan perubahan dapat terdeteksi, perintah `ingest` dan `verify` |
-| 3 | Extract | `m3_extract/` | lokasi persistence, cara parsing baris cron, systemd, dan authorized_keys |
+| 3 | Extract | `m3_extract/` | lokasi persistence, parsing cron/systemd/authorized_keys, parsing `auth.log`/`wtmp`/`btmp`/`lastlog`, korelasi `/proc`+`ss`+`lsof`, serta ekstraksi `.bash_history`/`.zsh_history` |
 | 4 | Detect | `m4_detect/` | atime, mtime, ctime, crtime, aturan R1 sampai R7, false positive |
 | 5 | Report | `m5_report/` | timeline UTC, bukti pada setiap temuan, banner integritas |

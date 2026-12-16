@@ -41,6 +41,7 @@ CMD_PATTERNS = [
     ("mkfifo", r"\bmkfifo\b", 3, "named pipe, commonly used for shell I/O relays"),
     ("base64-decode", r"base64\s+(-d|--decode)", 3, "decodes base64 payload inline"),
     ("interpreter-oneliner", r"\b(python[23]?|perl|ruby|php|node)\s+-[cer]\b", 3, "inline interpreter one-liner"),
+    ("temp-dir-path", r"(?<![\w.])/(tmp|var/tmp|dev/shm)/", 2, "runs script or references path inside a temp directory"),
     ("cryptominer-stratum", r"stratum\+tcp://|xmrig|minerd", 5, "cryptomining stratum protocol / binary string"),
 ]
 CMD_PAT = [(n, re.compile(rx, re.I), w, why) for n, rx, w, why in CMD_PATTERNS]
@@ -335,6 +336,8 @@ class ProcessNetParser:
             else:
                 lsof_files_by_pid[lr["pid"]].append(lr)
 
+        collector_pids = {p for p, info in self.procs.items() if "collector.sh" in info["cmdline"]}
+
         # 1. Analyze processes in /proc/pid (21_proc_detail.tsv)
         for pid, pr in self.procs.items():
             exe = pr["exe"]
@@ -360,7 +363,8 @@ class ProcessNetParser:
             # Check ps vs /proc mismatch (hidden process or masqueraded process name)
             ps_row = self.ps_rows.get(pid)
             if self.ps_rows and ps_row is None:
-                if cmd0 not in COLLECTOR_HELPER_CMDS and "collector.sh" not in cmd:
+                is_col_child = pr["ppid"] in collector_pids or pid in collector_pids or "collector.sh" in cmd
+                if not is_col_child and cmd0 not in COLLECTOR_HELPER_CMDS:
                     ind.append({"name": "hidden-from-ps", "weight": 5,
                                 "why": "PID %s exists in /proc but is missing from ps output (possible rootkit hiding)" % pid})
             elif ps_row:
@@ -397,6 +401,10 @@ class ProcessNetParser:
                 if (is_shell_or_net or is_interp or exe.startswith(TEMP_PREFIXES)) and _is_wildcard_bind(sk["local_host"]):
                     ind.append({"name": "suspicious-listener", "weight": 4,
                                 "why": "non-standard listener (%s) bound to %s:%s" % (proc_name, sk["local_host"] or "*", sk["local_port"])})
+                    break
+                if sk["local_port"] in C2_PORTS:
+                    ind.append({"name": "c2-port-listener", "weight": 3,
+                                "why": "process (%s) listening on common C2/backdoor port %s" % (proc_name, sk["local_port"])})
                     break
 
             if ind:
@@ -436,7 +444,7 @@ class ProcessNetParser:
                 if any(os.path.basename(n) in (SHELL_NAMES | NETTOOL_NAMES) for n in proc_names):
                     ind.append({"name": "suspicious-listener", "weight": 5,
                                 "why": "shell/netcat listening on %s:%s" % (sk["local_host"], sk["local_port"])})
-                elif sk["local_port"] in C2_PORTS and _is_wildcard_bind(sk["local_host"]):
+                elif sk["local_port"] in C2_PORTS:
                     ind.append({"name": "c2-port-listener", "weight": 3,
                                 "why": "listener on common backdoor/C2 port %s" % sk["local_port"]})
 
