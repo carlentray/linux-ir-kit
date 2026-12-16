@@ -122,11 +122,10 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 
 **Pengujian versi terbaru (VM Ubuntu Server 24.04.5 di VirtualBox, root ext4 tanpa LVM, systemd aktif, `debsums` terpasang, disk kedua sebagai pengganti disk eksternal):**
 
-* `tests/test_unit.py`: 24/24 lulus.
-* `tests/test_e2e.sh`: 12/12 lulus, baik dengan zona waktu UTC maupun Asia/Jakarta. Trik yang diuji: cron (crontab root dan cron.daily), systemd service, systemd timer, timer transient (`systemd-run`), SSH authorized key, akun baru, baris `.bashrc`, dan timestomp (`touch -t`, `touch -r`, tanggal 1970).
-* Baseline diff: 85 temuan yang sudah ada pada kondisi bersih dipindahkan ke Lampiran D; laporan utama hanya memuat 14 temuan yang seluruhnya berasal dari trik yang ditanam.
-* Deteksi manipulasi: perubahan 1 byte pada berkas bukti dan perubahan 1 entri pada `custody.jsonl` terdeteksi oleh `custody.py verify`.
-* Toolkit tepercaya: dump RAM 2 GB dengan `avml` 0.21.0 (subcommand `acquire`) dan `busybox` statis 1.36.1 dari disk eksternal; koleksi dengan dump RAM diverifikasi `INTACT`, dan pengujian end-to-end dengan busybox tetap 12/12. Tool yang tidak tersedia di busybox (`ss`, `lsof`, `systemctl`, `journalctl`, `find`, `dpkg-query`, `debsums`, `debugfs`) tetap memakai versi sistem dan tercatat di `meta/untrusted_tools.txt`.
+* `tests/test_unit.py`: 45/45 lulus (versi akhir).
+* `tests/test_e2e.sh`: versi akhir 15/15 lulus. Trik yang diuji: cron (crontab root dan cron.daily), systemd service, systemd timer, timer transient (`systemd-run`), SSH authorized key, akun baru, baris `.bashrc`, timestomp (`touch -t`, `touch -r`, tanggal 1970), brute-force SSH dan eskalasi `sudo`, program di `/tmp` dengan port 31337, dan perintah berisiko di `.bash_history`.
+* Baseline diff (versi akhir): 130 temuan kondisi bersih dipindahkan ke Lampiran D; laporan utama memuat 23 temuan, 22 di antaranya dari trik yang ditanam (1 sisanya efek skrip pembersih pengujian).
+* `tools/preflight.sh`: READY (12 OK, 1 WARN: `debugfs` belum ada di toolkit).
 
 **Belum diuji:**
 
