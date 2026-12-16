@@ -44,8 +44,18 @@ MITRE_NAMES = {
     "T1070.006": "Indicator Removal: Timestomp", "T1548.003": "Abuse Elevation Control: Sudo",
     "T1574.006": "Hijack Execution Flow: LD_PRELOAD", "T1037.004": "Boot/Logon Init Scripts: RC Scripts",
     "T1037": "Boot or Logon Initialization Scripts", "T1547.013": "Boot/Logon Autostart: XDG Autostart",
-    "T1059": "Command and Scripting Interpreter", "T1098": "Account Manipulation",
-    "T1554": "Compromise Client Software Binary",
+    "T1059": "Command and Scripting Interpreter", "T1059.004": "Command and Scripting Interpreter: Unix Shell",
+    "T1098": "Account Manipulation", "T1554": "Compromise Client Software Binary",
+    "T1110.001": "Brute Force: Password Guessing", "T1078": "Valid Accounts",
+    "T1021.004": "Remote Services: SSH", "T1070.002": "Indicator Removal: Clear System Logs",
+    "T1070.003": "Indicator Removal: Clear Command History", "T1070.004": "Indicator Removal: File Deletion",
+    "T1014": "Rootkit", "T1036.004": "Masquerading: Masquerade Task or Service",
+    "T1071": "Application Layer Protocol", "T1571": "Non-Standard Port",
+    "T1105": "Ingress Tool Transfer", "T1140": "Deobfuscate/Decode Files or Information",
+    "T1548.001": "Abuse Elevation Control: Setuid and Setgid",
+    "T1003.008": "OS Credential Dumping: /etc/passwd and /etc/shadow",
+    "T1222.002": "File and Directory Permissions Modification",
+    "T1564.001": "Hide Artifacts: Hidden Files and Directories",
 }
 
 
@@ -94,6 +104,24 @@ def title_for(it):
         return "Shell start-up line in %s" % it["source_path"]
     if c == "runtime":
         return "Suspicious running process (pid %s)" % d.get("pid")
+    if c == "auth-bruteforce":
+        return "Brute-force from %s (%s failures)" % (d.get("source_ip") or d.get("source_host") or "?", d.get("failed_count") or "?")
+    if c == "auth-session":
+        return "Auth session (%s) for %s" % (it.get("subcategory") or "login", it.get("owner") or "?")
+    if c == "auth-sudo":
+        return "Privilege escalation (%s) by %s" % (it.get("subcategory") or "sudo", it.get("owner") or "?")
+    if c == "auth-tamper":
+        return "Auth/log tampering indicator: %s" % it["source_path"]
+    if c == "process-net":
+        return "Suspicious process/network activity (pid %s)" % d.get("pid")
+    if c == "net-socket":
+        return "Network socket (%s %s:%s)" % (d.get("state") or "", d.get("local_host") or "*", d.get("local_port") or "?")
+    if c == "open-file":
+        return "Suspicious open file (pid %s): %s" % (d.get("pid"), d.get("name") or "")
+    if c == "shell-history":
+        return "Risky shell command by %s" % (it.get("owner") or "?")
+    if c == "history-evasion":
+        return "Shell history disabled for %s" % (it.get("owner") or "?")
     return "%s: %s" % (c, it["source_path"])
 
 
@@ -210,7 +238,7 @@ def build_timeline(col, findings, pers, since=None):
     for e in pers.get("log_events", []):
         if since and e["ts_utc"] and e["ts_utc"] < since:
             continue                               # already in the logs when the clean baseline was taken
-        if e["severity"] != "info" or e["kind"] in ("ssh-login", "sudo-command", "account-created"):
+        if e["severity"] != "info" or e["kind"] in ("ssh-login", "sudo-command", "account-created", "wtmp-login", "su-session", "clock-change"):
             add(e["ts_utc"], e["source"], "%s: %s" % (e["kind"], e["summary"]), detail=e["raw"][:160])
     seen, out = set(), []
     for e in sorted(ev, key=lambda x: (x["ts_utc"], x["event"])):
@@ -390,11 +418,42 @@ def build_pdf(path, col, integrity, findings, timeline, pers, sha, base_info=Non
     doc.build(st, onFirstPage=footer, onLaterPages=footer)
 
 
+def merge_extractions(pers, extra_paths):
+    """Merge items and log_events from additional m3_extract outputs into pers."""
+    if not extra_paths:
+        return pers
+    extras = []
+    for p in extra_paths:
+        with open(p, encoding="utf-8") as f:
+            extras.append(json.load(f))
+    pnet_pids = {str((it.get("details") or {}).get("pid"))
+                 for ex in extras for it in ex.get("items", [])
+                 if it.get("category") == "process-net" and (it.get("details") or {}).get("pid")}
+    merged_items = [it for it in pers.get("items", [])
+                    if not (it.get("category") == "runtime" and str((it.get("details") or {}).get("pid")) in pnet_pids)]
+    for ex in extras:
+        merged_items.extend(ex.get("items", []))
+    seen_ev = set()
+    merged_events = []
+    for e in pers.get("log_events", []) + [ev for ex in extras for ev in ex.get("log_events", [])]:
+        k = (e.get("ts_utc") or "", e.get("kind") or "", e.get("summary") or "")
+        if k in seen_ev:
+            continue
+        seen_ev.add(k)
+        merged_events.append(e)
+    merged_events.sort(key=lambda e: e.get("ts_utc") or "")
+    out = dict(pers)
+    out["items"] = merged_items
+    out["log_events"] = merged_events
+    return out
+
+
 # -------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--collection", required=True)
     ap.add_argument("--persistence", required=True)
+    ap.add_argument("--extra", nargs="*", default=[], help="optional extra m3_extract JSON outputs (auth.json, process_net.json, shell_history.json)")
     ap.add_argument("--suspects", required=True)
     ap.add_argument("--custody", required=True)
     ap.add_argument("--out", required=True, help="output directory (not inside the collection)")
@@ -406,6 +465,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     with open(a.persistence, encoding="utf-8") as f:
         pers = json.load(f)
+    pers = merge_extractions(pers, a.extra)
     with open(a.suspects, newline="", encoding="utf-8") as f:
         suspects = list(csv.DictReader(f))
     integrity, sha = check_integrity(a.custody, col.root)

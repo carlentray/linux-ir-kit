@@ -30,8 +30,11 @@ MAN=()
 [ -f "$COL/SHA256SUMS" ] && MAN=(--manifest "$COL/SHA256SUMS")
 python3 "$HERE/m2_protect/custody.py" ingest --log "$LOG" --base "$COL" "${MAN[@]}" || echo "WARNING: collector hashes do not match - see custody.jsonl"
 
-step "3 EXTRACT: persistence records"
+step "3 EXTRACT: persistence, auth, process/network, and shell history records"
 python3 "$HERE/m3_extract/persistence_parser.py" --collection "$COL" --out "$CASE/persistence.json"
+python3 "$HERE/m3_extract/auth_parser.py" --collection "$COL" --out "$CASE/auth.json"
+python3 "$HERE/m3_extract/process_net_parser.py" --collection "$COL" --out "$CASE/process_net.json"
+python3 "$HERE/m3_extract/shell_history_parser.py" --collection "$COL" --out "$CASE/shell_history.json"
 
 step "4 DETECT: forged timestamps / changed package files"
 python3 "$HERE/m4_detect/timestamp_checker.py" --collection "$COL" --out "$CASE/suspects.csv"
@@ -45,10 +48,11 @@ if [ -n "$BASELINE" ]; then
   BASE_ARGS=(--baseline "$CASE/baseline_findings.json")
 fi
 python3 "$HERE/m5_report/report.py" --collection "$COL" --persistence "$CASE/persistence.json" \
+        --extra "$CASE/auth.json" "$CASE/process_net.json" "$CASE/shell_history.json" \
         --suspects "$CASE/suspects.csv" --custody "$LOG" --out "$CASE" "${BASE_ARGS[@]}"
 
 step "2 PROTECT: hash the outputs, then verify the evidence is still unchanged"
-for f in persistence.json suspects.csv timeline.csv findings.json report.pdf; do
+for f in persistence.json auth.json process_net.json shell_history.json suspects.csv timeline.csv findings.json report.pdf; do
   python3 "$HERE/m2_protect/custody.py" add --log "$LOG" --path "$CASE/$f" --base "$CASE" --action output --note "analysis output"
 done
 python3 "$HERE/m2_protect/custody.py" verify --log "$LOG" --base "$COL" --out-base "$CASE" --record

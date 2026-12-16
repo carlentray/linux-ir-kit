@@ -23,10 +23,10 @@ One JSON object per line: `seq, ts_utc, action, path, sha256, size, note, prev_h
 (`entry_hash = sha256(canonical JSON of the entry without entry_hash)`; first `prev_hash` is 64 zeros).
 Actions: `init`, `ingest`, `ingest-summary`, `output`, `verify`.
 
-## persistence.json (module 3)
-`{schema, collection{}, summary{}, items[], log_events[]}`
+## Module 3 outputs (`persistence.json`, `auth.json`, `process_net.json`, `shell_history.json`)
+`{schema, generated_utc, collection{}, summary{}, items[], log_events[]}`
 item: `id, category, subcategory, technique, source_path, evidence_path, line_no, owner, content, details{}, indicators[{name,weight,why}], score, severity, file_times{}`
-log_event: `ts_utc, kind, summary, source, line_no, raw, score, severity`
+log_event: `ts_utc, kind, summary, source, line_no, raw, score, severity, indicators[]`
 Severity from score: >=5 high, 3-4 medium, 1-2 low, 0 info.
 
 ## suspects.csv (module 4)

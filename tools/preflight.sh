@@ -33,7 +33,7 @@ if [ "$ANALYSIS" = 1 ]; then
   if command -v python3 >/dev/null 2>&1; then ok "python3: $(python3 --version 2>&1)"; else fail "python3 not found"; fi
   if python3 -c "import reportlab" 2>/dev/null; then ok "reportlab installed (report.pdf can be built)"
   else fail "reportlab missing -> pip install -r requirements.txt"; fi
-  for f in m2_protect/custody.py m3_extract/persistence_parser.py m4_detect/timestamp_checker.py m5_report/report.py run_all.sh; do
+  for f in m2_protect/custody.py m3_extract/persistence_parser.py m3_extract/auth_parser.py m3_extract/process_net_parser.py m3_extract/shell_history_parser.py m4_detect/timestamp_checker.py m5_report/report.py run_all.sh; do
     [ -f "$HERE/$f" ] && ok "$f present" || fail "$f missing"
   done
   echo; echo "summary: $NOK ok, $NWARN warn, $NFAIL fail"

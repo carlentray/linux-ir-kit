@@ -30,18 +30,17 @@
 
 **Likely questions**: Why SHA-256 not MD5? (collisions). What if someone edits the log *and* recomputes all hashes? (chain alone is not signed - anchor the last hash somewhere else, e.g. print it in the report/send to the lecturer; a signature would be the next step.) Difference between *integrity* and *authenticity*?
 
-## 3. Extract - `m3_extract/persistence_parser.py`
-**What it does.** Reads the copies and turns them into records, each with *why* it looks suspicious.
-**Where persistence hides** (all parsed): cron (`/etc/crontab`, `cron.d`, `cron.daily/*`, user crontabs), `at` jobs,
-systemd services/timers (+ the service a timer starts), `authorized_keys`, accounts (`passwd`, `shadow`, `group`, `sudoers`),
-shell start-up files (diffed against `/etc/skel` so only *added* lines show), `ld.so.preload`, `rc.local`, init scripts, motd, autostart,
-the live process table, and `auth.log`/journal events (useradd, sudo, ssh login, cron runs).
-Transient systemd units from `/run/.../systemd/transient` go through the same unit parser and get an extra
-`transient-unit` indicator (weight 3): nothing in `/etc` points to them, which is exactly why an attacker likes them.
+## 3. Extract - `m3_extract/`
+**What it does.** Reads the copies and turns them into structured JSON records following `CONTRACT.md`, each with *why* it looks suspicious:
+* `persistence_parser.py` -> `persistence.json`: cron (`/etc/crontab`, `cron.d`, `cron.daily/*`, user crontabs), `at` jobs, systemd services/timers (+ the service a timer starts, plus transient units from `/run/.../systemd/transient`), `authorized_keys`, accounts (`passwd`, `shadow`, `group`, `sudoers`), shell start-up files (diffed against `/etc/skel`), `ld.so.preload`, `rc.local`, init scripts, motd, autostart, live process table, and `auth.log`/journal events.
+* `auth_parser.py` -> `auth.json`: parses `/var/log/auth.log*`, `/var/log/secure*`, `logs/journal.txt`, binary `wtmp` & `btmp` (`struct utmp`), and `lastlog` (`struct lastlog`) to detect SSH brute-force bursts (and brute-force followed by successful login), root/system-account logins, `sudo`/`su` privilege escalations, and clock/log tampering.
+* `process_net_parser.py` -> `process_net.json`: correlates `volatile/21_proc_detail.tsv` (`/proc`), `20_ps.txt` (`ps`), `10_ss_all.txt` / `11_ss_listening.txt` (`ss`/`netstat`), `15_proc_net_raw.txt` (`/proc/net/tcp|udp`), and `35_lsof.txt` (`lsof`) to uncover reverse shells, C2 outbound sockets, suspicious listeners, hidden `/proc` vs `ps` processes, kernel-thread masquerading, and deleted binaries/logs held open.
+* `shell_history_parser.py` -> `shell_history.json`: extracts `.bash_history` (including `HISTTIMEFORMAT` `#epoch` timestamps), `.zsh_history` (extended `: epoch:elapsed;cmd`), and `.ash_history` to flag payload downloads (`curl`/`wget`), `chmod +s` setuid changes, log wiping, history clearing (`/dev/null` symlinks, `history -c`), and timestomping commands.
+
 **Scoring.** `PATTERNS` adds weights (download-and-pipe-to-shell = 5, `/dev/tcp` = 5, runs from `/tmp` = 2 ...). Weights add up; >=5 high.
 **Design choices**: password hashes are never copied; "not owned by any package" (from `dpkg` file lists) is a weak signal; `--known-good-keys` lets you whitelist fingerprints.
 
-**Likely questions**: Why parse `/etc/skel`? (to ignore default lines). Why does a timer inherit its service's score? How do you convert syslog time without year/zone? (year from collection time, offset from `host_tz_offset`.) What false positives exist? (cloud-init `NOPASSWD` sudoers, legitimate keys - hence "verify").
+**Likely questions**: Why parse `/etc/skel`? (to ignore default lines). Why does a timer inherit its service's score? How do you convert syslog time without year/zone? (year from collection time, offset from `host_tz_offset`.) How do you parse `wtmp`/`btmp`/`lastlog` offline without `last`? (fixed-size C structs `struct utmp` 384B and `struct lastlog` 292B.) What false positives exist? (cloud-init `NOPASSWD` sudoers, legitimate keys - hence "verify").
 
 ## 4. Detect - `m4_detect/timestamp_checker.py`
 **What it does.** Finds **timestomping** and changed package files.
