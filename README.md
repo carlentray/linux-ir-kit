@@ -118,9 +118,7 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 
 ## 6. Status Pengujian
 
-**Pengujian awal (versi pertama, lingkungan sandbox Ubuntu 24.04, root):** collector (tanpa avml, busybox, dan debugfs), custody chain beserta deteksi manipulasi, parser, aturan detektor R2 sampai R4 dan R7 pada berkas nyata, pembuatan PDF, pengujian unit untuk seluruh aturan (R1 sampai R7) pada data sintetis, serta pengujian end-to-end dengan delapan trik yang ditanam.
-
-**Pengujian versi terbaru (VM Ubuntu Server 24.04.5 di VirtualBox, root ext4 tanpa LVM, systemd aktif, `debsums` terpasang, disk kedua sebagai pengganti disk eksternal):**
+**Lingkungan pengujian:** VM Ubuntu Server 24.04.5 di VirtualBox, root ext4 tanpa LVM, systemd aktif, `debsums` terpasang, disk kedua sebagai pengganti disk eksternal.
 
 * `tests/test_unit.py`: 45/45 lulus (versi akhir).
 * `tests/test_e2e.sh`: versi akhir 15/15 lulus. Trik yang diuji: cron (crontab root dan cron.daily), systemd service, systemd timer, timer transient (`systemd-run`), SSH authorized key, akun baru, baris `.bashrc`, timestomp (`touch -t`, `touch -r`, tanggal 1970), brute-force SSH dan eskalasi `sudo`, program di `/tmp` dengan port 31337, dan perintah berisiko di `.bash_history`.
@@ -135,7 +133,36 @@ sudo tests/test_e2e.sh /mnt/usb            # pada VM latihan: baseline bersih, t
 
 * Teknik persistence di luar daftar di atas, misalnya PAM, kernel module, udev rule, dan setuid. Teknik baru dapat ditambahkan pada `PATTERNS` di `persistence_parser.py`.
 
-## 7. Pembagian Modul
+## 7. Dokumentasi Uji Coba
+
+Dokumentasi berikut diambil dari satu kali uji coba (16 Desember 2026) pada VM latihan `ir-kel9` dengan disk kedua `/dev/sdb` (10 GB) yang di-mount ke `/mnt/usb`. Angka di bagian ini berasal dari uji coba tersebut, sehingga dapat sedikit berbeda dari angka pada bagian Status Pengujian.
+
+### 7.1 Mount disk & preflight
+![Mount disk dan preflight](Dokumentasi/01-mount-preflight.png)
+
+`tools/preflight.sh --out /mnt/usb/collection` memeriksa kesiapan sebelum pengumpulan: berjalan sebagai root, `--out` berada di disk berbeda dari `/`, `busybox` statis dengan applet lengkap, `avml` tersedia, root ext4, `debsums` terpasang, dan ruang kosong disk cukup. Hasil: **READY (12 OK, 1 WARN, 0 FAIL)**. WARN: `debugfs` belum ada di toolkit, sehingga `debugfs` milik sistem yang diperiksa yang dipakai.
+
+### 7.2 Baseline kondisi bersih (DEMO-BASE)
+![Baseline kondisi bersih](Dokumentasi/02-baseline.png)
+
+Pengumpulan pada kondisi bersih (`--no-memory`), lalu `run_all.sh`. Hasil: 744 berkas di-hash saat diterima (0 mismatch, 0 missing), 114 temuan kondisi bersih, integritas **VERIFIED**, custody chain **OK (754 entri)**, hasil akhir **INTACT**.
+
+### 7.3 Penanaman trik & pengumpulan bukti (DEMO-01)
+![Penanaman trik dan pengumpulan](Dokumentasi/03-plant-collect.png)
+
+`tools/plant_tricks.sh --yes-this-is-a-practice-vm` menanam crontab root, `cron.daily`, systemd timer/service/transient timer, SSH authorized key, akun `evil_user`, baris `.bashrc`, timestomp, event brute-force dan `sudo` di auth log, program `/tmp/art-c2-beacon` dengan listener `127.0.0.1:31337`, serta perintah berisiko di `.bash_history`. Setelah itu `collector.sh` dijalankan untuk kasus DEMO-01 (dengan dump RAM).
+
+### 7.4 Analisis dengan baseline diff
+![Analisis DEMO-01](Dokumentasi/04-run-all-demo01.png)
+
+`run_all.sh` dengan `case-base/findings.json` sebagai argumen kelima. Hasil: 753 berkas di-hash (0 mismatch, 0 missing), **24 temuan baru** (high=21, medium=3), 113 temuan kondisi bersih dipindahkan ke Lampiran D, 39 event timeline, integritas **VERIFIED**, custody chain **OK (764 entri)**, 762 berkas dicek ulang (0 berubah, 0 hilang), hasil akhir **INTACT**. Laporan: `/mnt/usb/case/report.pdf`.
+
+### 7.5 Dump RAM & tool tidak tepercaya
+![Dump RAM dan untrusted tools](Dokumentasi/05-memory-untrusted.png)
+
+Dump RAM `collection/memory/mem.lime` berukuran 2,0 GB. `meta/untrusted_tools.txt` mencatat tool yang tidak tersedia di busybox sehingga memakai versi sistem: `ss`, `lastb`, `lastlog`, `lsof`, `systemctl`, `journalctl`, `find`, `dpkg-query`, `debsums`.
+
+## 8. Pembagian Modul
 
 | Anggota | Modul | Folder | Materi yang perlu dikuasai |
 |---|---|---|---|
