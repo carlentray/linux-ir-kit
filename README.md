@@ -162,6 +162,17 @@ Pengumpulan pada kondisi bersih (`--no-memory`), lalu `run_all.sh`. Hasil: 744 b
 
 Dump RAM `collection/memory/mem.lime` berukuran 2,0 GB. `meta/untrusted_tools.txt` mencatat tool yang tidak tersedia di busybox sehingga memakai versi sistem: `ss`, `lastb`, `lastlog`, `lsof`, `systemctl`, `journalctl`, `find`, `dpkg-query`, `debsums`.
 
+### 7.6 Contoh laporan (`report.pdf` kasus DEMO-01)
+![Ringkasan laporan](Dokumentasi/06-report-ringkasan.png)
+![Contoh temuan dengan bukti](Dokumentasi/07-report-temuan.png)
+![Timeline UTC](Dokumentasi/08-report-timeline.png)
+
+**Ringkasan (hal. 1):** integritas bukti **VERIFIED**; custody log 756 entri dengan hash chain utuh; 753 berkas di-hash ulang tanpa perubahan. Laporan memuat 24 temuan (21 high, 3 medium) beserta teknik MITRE ATT&CK, sedangkan 113 temuan kondisi bersih dipindahkan ke Lampiran D.
+
+**Temuan dengan bukti (hal. 4):** setiap temuan mencantumkan lokasi, akun, teknik ATT&CK, berkas bukti beserta SHA-256 dari custody log, stempel waktu, dan alasan temuan ditandai. Contohnya login SSH sebagai root dari 198.51.100.250 setelah 15 percobaan gagal (F-008), serta cron yang menjalankan `/tmp/art-evil.sh` yang stempel waktunya terdeteksi dipalsukan (F-009).
+
+**Timeline (hal. 10):** seluruh peristiwa diurutkan dalam UTC. mtime yang dipalsukan ditandai *CLAIMED - may be forged*, sedangkan ctime ditandai sebagai waktu perubahan yang paling mungkin sebenarnya.
+
 ## 8. Pembagian Modul
 
 | Anggota | Modul | Folder | Materi yang perlu dikuasai |
